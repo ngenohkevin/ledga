@@ -1,6 +1,12 @@
 package com.ledga.app.data.derive
 
+import com.ledga.app.data.ingest.RawSms
+import com.ledga.app.data.ingest.SmsIngestor
+import com.ledga.app.data.room.BalanceReading
+import com.ledga.app.data.room.LineRow
+import com.ledga.app.data.room.SmsSource
 import com.ledga.app.data.room.TxRow
+import com.ledga.app.testing.Sms
 import com.ledga.app.testing.TestDb
 import com.ledga.app.testing.txRow
 import com.ledga.core.model.Categories
@@ -50,6 +56,43 @@ class HomeQueriesTest {
         assertEquals(HomeBalance(150_000, Instant.parse("2026-10-02T07:00:00Z"), 1), HomeBalance.of(readings, 1))
         assertNull(HomeBalance.of(readings, 3))
         assertNull(HomeBalance.of(emptyList(), null))
+    }
+
+    private suspend fun sms(body: String, at: String, line: Long) =
+        SmsIngestor(db, Deriver(db)).ingestAll(listOf(RawSms("MPESA", body, Instant.parse(at), line.toInt(), line, SmsSource.RECEIVER)))
+
+    private suspend fun lines(vararg ids: Long) = ids.forEach {
+        db.linesDao().insert(LineRow(it, it.toInt(), null, "Line $it", "#00A86B", it == 1L, Instant.parse("2026-01-01T00:00:00Z")))
+    }
+
+    private fun check(code: String, balance: String, whenText: String) =
+        "$code Confirmed. Your account balance was: M-PESA Account : Ksh$balance M-PESA Pochi Account : Ksh77.00 on $whenText. Transaction cost, Ksh0.00."
+
+    private val moneyIn = Sms.receive("TJK4AB2PAA", "SAMPLE BANK", "1,000.00", "21/3/26 at 4:19 PM", balance = "1,712.00")
+    private val moneyOut = "TJK4AB1PAB Confirmed. Ksh500.00 sent to JANE TESTER 0712345111 on 21/3/26 at 4:19 PM. " +
+        "New M-PESA balance is Ksh1,205.00. Transaction cost, Ksh7.00."
+
+    @Test
+    fun `money in and out in one minute leaves the later payment's balance, whatever the codes`() = runTest {
+        lines(2)
+        sms(moneyIn, "2026-03-21T13:19:11Z", 2)
+        sms(check("TJK4AB2PAC", "1,712.00", "21/3/26 at 4:19 PM"), "2026-03-21T13:19:35Z", 2) // checked between the two
+        sms(moneyOut, "2026-03-21T13:19:56Z", 2)
+        assertEquals(listOf(BalanceReading(2, 120_500, Instant.parse("2026-03-21T13:19:00Z"))), ledger.balances().first())
+    }
+
+    @Test
+    fun `a newer balance check sets its own line's balance and adds no payment`() = runTest {
+        lines(1, 2)
+        sms(Sms.SEND, "2026-03-21T10:30:05Z", 1) // Ksh 1,200.00
+        sms(moneyIn, "2026-03-21T13:19:11Z", 2) // Ksh 1,712.00
+        sms(check("TJK4AB3PAD", "612.00", "22/3/26 at 3:52 PM"), "2026-03-22T12:52:15Z", 2)
+        val home = HomeBalance.of(ledger.balances().first(), null)!!
+        assertEquals(181_200, home.cents)
+        assertEquals(LineBalance(2, 61_200, Instant.parse("2026-03-22T12:52:00Z")), home.lines.single { it.lineId == 2L })
+        assertEquals(2, db.transactionsDao().count(), "a check is no payment")
+        sms(Sms.receive("TJK4AB4AAA", "SAMPLE BANK", "100.00", "23/3/26 at 9:00 AM", balance = "712.00"), "2026-03-23T06:00:09Z", 2)
+        assertEquals(71_200, HomeBalance.of(ledger.balances().first(), 2)?.cents, "a payment after the check leads again")
     }
 
     @Test

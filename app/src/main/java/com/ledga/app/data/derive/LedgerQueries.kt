@@ -11,7 +11,6 @@ import com.ledga.app.data.room.FulizaReading
 import com.ledga.app.data.room.BalanceReading
 import androidx.paging.PagingSource
 import com.ledga.app.data.room.LedgaDatabase
-import com.ledga.app.data.room.LineBalance
 import com.ledga.app.data.room.TxRow
 import com.ledga.app.data.room.dao.CategoryTotal
 import com.ledga.app.data.room.dao.DayTotal
@@ -23,6 +22,8 @@ import com.ledga.core.derive.SearchText
 import com.ledga.core.money.Money
 import com.ledga.core.time.InstantRange
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.time.Instant
 import java.time.LocalDate
@@ -39,7 +40,7 @@ class LedgerQueries(private val db: LedgaDatabase) {
     fun spentByCategory(range: InstantRange, lineId: Long? = null): Flow<List<CategoryTotal>> =
         db.ledgerDao().spentByCategory(range.start, range.endExclusive, lineId)
 
-    suspend fun combinedBalance(): Money? = combine(db.transactionsDao().latestBalances())
+    suspend fun combinedBalance(): Money? = combine(balances().first())
 
     /**
      * Activity › Transactions (spec §7.5, R38): newest first, narrowed by [filter]. [today] turns a date filter into its
@@ -68,8 +69,9 @@ class LedgerQueries(private val db: LedgaDatabase) {
     fun totals(range: InstantRange, lineId: Long? = null): Flow<PeriodTotals> =
         db.ledgerDao().totals(range.start, range.endExclusive, lineId)
 
-    /** Each line's latest stated balance and its time (spec §7.5), live. */
-    fun balances(): Flow<List<BalanceReading>> = db.transactionsDao().observeLatestBalances()
+    /** Each line's latest stated balance and its time (spec §7.5), live: from its payments and its balance checks. */
+    fun balances(): Flow<List<BalanceReading>> =
+        combine(db.transactionsDao().observeLatestMinutes(), db.smsDao().observeBalanceChecks(), BalanceReadings::of)
 
     /** Every Fuliza fact, oldest first, live (R58). */
     fun fulizaReadings(): Flow<List<FulizaReading>> = db.transactionsDao().observeFulizaReadings()
@@ -133,7 +135,7 @@ class LedgerQueries(private val db: LedgaDatabase) {
         const val TOP_PLACES = 5
 
         /** Σ of each line's latest balance; with no line attribution at all, the latest overall (§7.5). */
-        fun combine(latest: List<LineBalance>): Money? {
+        fun combine(latest: List<BalanceReading>): Money? {
             val attributed = latest.filter { it.lineId != null }
             val pick = attributed.ifEmpty { latest }
             return if (pick.isEmpty()) null else Money(pick.sumOf { it.balanceCents })

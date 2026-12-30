@@ -17,6 +17,7 @@ internal object Extract {
         Regex("""New M-?PESA account balance is\s*(?:Ksh\s?)?(?<v>$NUM)""", IGNORE_CASE),
         Regex("""Your account balance is\s*(?:Ksh\s?)?(?<v>$NUM)"""),
     )
+    private val CHECKED_BALANCE = Regex("""account balance was\s*:?\s*M-?PESA Account\s*:\s*Ksh\s?(?<v>$NUM)""", IGNORE_CASE)
     private val FEE = Regex("""Transaction cost,?\s*Ksh\s?(?<v>$NUM)""", IGNORE_CASE)
     private val F_DRAWN = Regex("""Fuliza M-?PESA amount is\s*Ksh\s?(?<v>$NUM)""", IGNORE_CASE)
     private val F_FEE = Regex("""(?:Interest|Access Fee) charged,?\s*(?:of\s*)?Ksh\s?(?<v>$NUM)""", IGNORE_CASE)
@@ -29,6 +30,9 @@ internal object Extract {
     )
 
     fun walletBalance(text: String): Money? = WALLET_BALANCE.firstNotNullOfOrNull { it.money(text) }
+
+    /** "Your account balance was: M-PESA Account : Ksh612.00 Business Account : …": the wallet's figure only. */
+    fun checkedBalance(text: String): Money? = CHECKED_BALANCE.money(text)
 
     fun fee(text: String): Money = FEE.money(text) ?: Money.ZERO
 

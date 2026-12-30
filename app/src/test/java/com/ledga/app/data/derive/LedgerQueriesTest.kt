@@ -3,7 +3,7 @@ package com.ledga.app.data.derive
 import androidx.paging.PagingSource
 import com.ledga.app.data.ingest.RawSms
 import com.ledga.app.data.ingest.SmsIngestor
-import com.ledga.app.data.room.LineBalance
+import com.ledga.app.data.room.BalanceReading
 import com.ledga.app.data.room.SmsSource
 import com.ledga.app.data.room.TxRow
 import com.ledga.app.data.room.dao.CategoryTotal
@@ -68,8 +68,9 @@ class LedgerQueriesTest {
 
     @Test
     fun `combined balance sums each line's latest and falls back to the latest overall`() {
-        assertEquals(Money(300), LedgerQueries.combine(listOf(LineBalance(1, 100), LineBalance(2, 200), LineBalance(null, 999))))
-        assertEquals(Money(999), LedgerQueries.combine(listOf(LineBalance(null, 999))))
+        fun at(line: Long?, cents: Long) = BalanceReading(line, cents, Instant.EPOCH)
+        assertEquals(Money(300), LedgerQueries.combine(listOf(at(1, 100), at(2, 200), at(null, 999))))
+        assertEquals(Money(999), LedgerQueries.combine(listOf(at(null, 999))))
         assertNull(LedgerQueries.combine(emptyList()))
     }
 

@@ -18,6 +18,9 @@ sealed interface ParseOutcome {
 
 enum class IgnoreReason { NO_CODE, FAILED, BALANCE_CHECK }
 
+/** A balance check's answer (`MpesaParser.balanceCheck`): the wallet's balance at [at]. */
+data class BalanceCheck(val balance: Money, val at: Instant)
+
 /** Fuliza figures an SMS states. Any SMS shape may carry some of them. */
 data class FulizaFacts(
     val drawn: Money? = null,

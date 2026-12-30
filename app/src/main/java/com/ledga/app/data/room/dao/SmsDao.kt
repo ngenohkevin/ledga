@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import com.ledga.app.data.room.BalanceCheckSms
 import com.ledga.app.data.room.SmsRow
 import com.ledga.app.data.room.SmsStatus
 import kotlinx.coroutines.flow.Flow
@@ -57,6 +58,10 @@ interface SmsDao {
 
     @Query("SELECT COUNT(*) FROM sms WHERE status = 'UNREADABLE'")
     fun observeUnreadableCount(): Flow<Int>
+
+    /** Balance checks (*334#): ignored as payments, read for the balance they state. A few dozen in years of history. */
+    @Query("SELECT lineId, body, receivedAt FROM sms WHERE status = 'IGNORED' AND statusReason = 'BALANCE_CHECK'")
+    fun observeBalanceChecks(): Flow<List<BalanceCheckSms>>
 
     /** Every SMS merged into one transaction, oldest first (the sheet's "Original SMS", spec §10.4). */
     @Query("SELECT body FROM sms WHERE code = :code AND status = 'PARSED' ORDER BY receivedAt, id")

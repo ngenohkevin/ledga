@@ -14,16 +14,28 @@ data class FulizaStatus(val outstanding: Money, val ceiling: Money?, val availab
         fun perLine(readings: List<FulizaReading>): Map<Long?, FulizaStatus> =
             readings.groupBy { it.lineId }.mapValues { (_, rows) -> of(rows) }
 
-        /** [readings] for one line; order is enforced here (time, then code). */
+        /**
+         * Oldest first. M-Pesa's times stop at the minute and codes don't follow the order payments happened in, so
+         * draws at one time go by what was owed after each, which only grows. With a repayment among them that doesn't
+         * hold, and the codes decide.
+         */
+        private fun inOrder(readings: List<FulizaReading>): List<FulizaReading> =
+            readings.sortedWith(compareBy({ it.occurredAt }, { it.code })).groupBy { it.occurredAt }.values.flatMap { same ->
+                if (same.any { isRepay(it) }) same else same.sortedBy { it.fulizaOutstandingCents ?: 0L }
+            }
+
+        private fun isRepay(r: FulizaReading) = r.kind == TxKind.FULIZA_REPAY_AUTO || r.kind == TxKind.FULIZA_REPAY_MANUAL
+
+        /** [readings] for one line, in any order. */
         fun of(readings: List<FulizaReading>): FulizaStatus {
             var outstanding: Long? = null
             var ceiling: Long? = null
             var due: LocalDate? = null
-            for (r in readings.sortedWith(compareBy({ it.occurredAt }, { it.code }))) {
+            for (r in inOrder(readings)) {
                 val stated = r.fulizaOutstandingCents
                 if (stated != null) {
                     outstanding = stated
-                } else if (r.kind == TxKind.FULIZA_REPAY_AUTO || r.kind == TxKind.FULIZA_REPAY_MANUAL) {
+                } else if (isRepay(r)) {
                     // A partial auto-repay states a limit but no outstanding: lower the last known one.
                     outstanding = outstanding?.let { maxOf(0L, it - r.amountCents) }
                 }

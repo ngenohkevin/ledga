@@ -1,12 +1,10 @@
 package com.ledga.app.data.room.dao
 
-import com.ledga.app.data.room.BalanceReading
 import androidx.paging.PagingSource
 import androidx.room.Dao
 import androidx.room.Query
 import androidx.room.Upsert
 import com.ledga.app.data.room.FulizaReading
-import com.ledga.app.data.room.LineBalance
 import com.ledga.app.data.room.LineCount
 import com.ledga.app.data.room.TxRow
 import com.ledga.app.data.room.TxSpan
@@ -103,25 +101,16 @@ interface TransactionsDao {
     ): PagingSource<Int, TxRow>
 
     /**
-     * Each line's latest stated wallet balance (one row per lineId, the null line included). The latest-code subquery
-     * runs once per distinct line, not once per row (a per-row correlated subquery took ~10 s at 10k rows).
+     * Each line's payments that state a balance, from the minute of its latest one (the null line included), live.
+     * `BalanceReadings` works out which came last: M-Pesa's times stop at the minute. Hidden payments count: the balance
+     * is the wallet's. The unary + keeps SQLite on the time index, a minute's rows, not a line's whole history.
      */
     @Query(
-        "SELECT t.lineId AS lineId, t.balanceCents AS balanceCents FROM transactions t WHERE t.code IN (" +
-            "SELECT (SELECT t2.code FROM transactions t2 WHERE t2.balanceCents IS NOT NULL AND t2.lineId IS l.lineId " +
-            "ORDER BY t2.occurredAt DESC, t2.code DESC LIMIT 1) " +
-            "FROM (SELECT DISTINCT lineId FROM transactions WHERE balanceCents IS NOT NULL) l)",
+        "SELECT t.* FROM (SELECT lineId, MAX(occurredAt) AS lastAt FROM transactions WHERE balanceCents IS NOT NULL GROUP BY lineId) l " +
+            "JOIN transactions t ON +t.lineId IS l.lineId AND t.balanceCents IS NOT NULL " +
+            "AND t.occurredAt BETWEEN l.lastAt - l.lastAt % 60000 AND l.lastAt",
     )
-    suspend fun latestBalances(): List<LineBalance>
-
-    /** [latestBalances] with each reading's time, live for Home (spec §7.5). Hidden payments count: the balance is the wallet's. */
-    @Query(
-        "SELECT t.lineId AS lineId, t.balanceCents AS balanceCents, t.occurredAt AS occurredAt FROM transactions t WHERE t.code IN (" +
-            "SELECT (SELECT t2.code FROM transactions t2 WHERE t2.balanceCents IS NOT NULL AND t2.lineId IS l.lineId " +
-            "ORDER BY t2.occurredAt DESC, t2.code DESC LIMIT 1) " +
-            "FROM (SELECT DISTINCT lineId FROM transactions WHERE balanceCents IS NOT NULL) l)",
-    )
-    fun observeLatestBalances(): Flow<List<BalanceReading>>
+    fun observeLatestMinutes(): Flow<List<TxRow>>
 
     /** [fulizaReadings], live for Home's Fuliza strip (R58). */
     @Query(
@@ -145,11 +134,19 @@ interface TransactionsDao {
     )
     suspend fun fulizaReadings(): List<FulizaReading>
 
-    @Query("SELECT * FROM transactions WHERE lineId = :lineId AND balanceCents IS NOT NULL ORDER BY occurredAt, code LIMIT 1")
-    suspend fun firstWithBalance(lineId: Long): TxRow?
+    /** The line's payments that state a balance in the minute of its first one. */
+    @Query(
+        "SELECT * FROM transactions WHERE lineId = :lineId AND balanceCents IS NOT NULL AND occurredAt / 60000 = " +
+            "(SELECT MIN(occurredAt) / 60000 FROM transactions WHERE lineId = :lineId AND balanceCents IS NOT NULL)",
+    )
+    suspend fun firstMinute(lineId: Long): List<TxRow>
 
-    @Query("SELECT * FROM transactions WHERE lineId = :lineId AND balanceCents IS NOT NULL ORDER BY occurredAt DESC, code DESC LIMIT 1")
-    suspend fun lastWithBalance(lineId: Long): TxRow?
+    /** The same for its last one. */
+    @Query(
+        "SELECT * FROM transactions WHERE lineId = :lineId AND balanceCents IS NOT NULL AND occurredAt / 60000 = " +
+            "(SELECT MAX(occurredAt) / 60000 FROM transactions WHERE lineId = :lineId AND balanceCents IS NOT NULL)",
+    )
+    suspend fun lastMinute(lineId: Long): List<TxRow>
 
     @Query("SELECT COUNT(*) FROM transactions WHERE lineId = :lineId AND occurredAt <= :at")
     suspend fun countOnLineThrough(lineId: Long, at: Instant): Int

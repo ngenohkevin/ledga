@@ -37,6 +37,13 @@ class FulizaStatusTest {
     }
 
     @Test
+    fun `two draws in one minute leave the larger debt, whatever the codes`() {
+        val at = Instant.parse("2026-04-02T06:00:00Z")
+        fun draw(code: String, owed: Long) = FulizaReading(code, 1, TxKind.BUY_GOODS, at, 10_000, owed, null, null)
+        assertEquals(Money(90_000), FulizaStatus.of(listOf(draw("TJK4AB1AAA", 90_000), draw("TJK4AB2AAA", 60_000))).outstanding)
+    }
+
+    @Test
     fun `lines are independent`() {
         val a = r(TxKind.FULIZA_ONLY, 10_000, outstanding = 10_000, line = 1)
         val b = r(TxKind.FULIZA_ONLY, 30_000, outstanding = 30_000, line = 2)

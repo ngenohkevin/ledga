@@ -62,6 +62,14 @@ class LineMergesTest {
     }
 
     @Test
+    fun `a line whose last minute held two payments carries on from the later one, whatever the codes`() = runTest {
+        val (_, two, three) = splitNumber()
+        // Same minute as the send that left Ksh 1,000.00, a lower balance change before it but a higher code.
+        sms(two, 3, received("TJK4AB12KZ", "1,507.00", "6/9/26 at 9:00 AM"), "2026-09-06T06:00:00Z")
+        assertEquals(two to three, merges.find()?.let { it.from.id to it.into.id })
+    }
+
+    @Test
     fun `a balance that doesn't carry on is not suggested`() = runTest {
         splitNumber(continues = false)
         assertNull(merges.find())

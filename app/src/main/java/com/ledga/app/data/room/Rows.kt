@@ -166,8 +166,8 @@ object MetaKeys {
     const val V1_RULES_REPAIRED = "v1RulesRepaired"
 }
 
-/** A line's latest stated wallet balance (query result, not a table). */
-data class LineBalance(val lineId: Long?, val balanceCents: Long)
+/** A stored balance check (query result, not a table). */
+data class BalanceCheckSms(val lineId: Long?, val body: String, val receivedAt: Instant)
 
 /** A line's latest stated wallet balance and when M-Pesa stated it (Home's "Updated 2:15 PM", spec §10.4). */
 data class BalanceReading(val lineId: Long?, val balanceCents: Long, val occurredAt: Instant)

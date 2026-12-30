@@ -10,6 +10,17 @@ object MpesaParser {
     private val FAILED = Regex("""^[A-Z0-9]{10}\s+Failed\b""", RegexOption.IGNORE_CASE)
     private val BALANCE_CHECK = Regex("""account balance was""", RegexOption.IGNORE_CASE)
 
+    /**
+     * What a balance check (*334#) states: the wallet's balance and when. It is no payment, so [parse] ignores it; null
+     * for any other message. Pochi and business balances are other wallets.
+     */
+    fun balanceCheck(body: String, receivedAt: Instant): BalanceCheck? {
+        val text = SmsText.normalize(body)
+        if (CODE.find(text) == null || !BALANCE_CHECK.containsMatchIn(text)) return null
+        val balance = Extract.checkedBalance(text) ?: return null
+        return BalanceCheck(balance, MpesaDates.findDateTime(text) ?: receivedAt)
+    }
+
     fun isMpesaSender(address: String): Boolean = SmsText.isMpesaSender(address)
 
     fun parse(body: String, receivedAt: Instant): ParseOutcome {

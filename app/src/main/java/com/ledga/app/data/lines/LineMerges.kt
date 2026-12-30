@@ -4,9 +4,11 @@ import androidx.room.withTransaction
 import com.ledga.app.data.derive.Deriver
 import com.ledga.app.data.room.LedgaDatabase
 import com.ledga.app.data.room.LineRow
+import com.ledga.app.data.room.TxRow
 import com.ledga.app.data.room.toDerived
 import com.ledga.app.data.settings.SettingsStore
-import com.ledga.core.derive.BalanceChain
+import com.ledga.core.derive.BalanceStep
+import com.ledga.core.derive.MinuteBalance
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -46,22 +48,25 @@ class LineMerges(
         val tx = db.transactionsDao()
         for (from in lines) {
             if (active.isNotEmpty() && from.subscriptionId in active) continue
-            val last = tx.lastWithBalance(from.id) ?: continue
-            val lastBalance = last.balanceCents ?: continue
+            val last = tx.lastMinute(from.id)
+            val lastAt = last.maxOfOrNull { it.occurredAt } ?: continue
+            val lastBalance = MinuteBalance.end(steps(last)) ?: continue
             // Final review I3: a line that ended at nothing "carries on" into any new number's first balance.
-            if (lastBalance == 0L) continue
+            if (lastBalance.isZero) continue
             for (into in lines) {
                 if (into.id == from.id || key(from.id, into.id) in dismissed) continue
                 if (active.isNotEmpty() && into.subscriptionId !in active) continue
-                val first = tx.firstWithBalance(into.id) ?: continue
-                if (!last.occurredAt.isBefore(first.occurredAt)) continue
-                if (tx.countOnLineThrough(into.id, last.occurredAt) > 0) continue // used side by side: two numbers
-                val delta = BalanceChain.walletDelta(first.toDerived()) ?: continue
-                if (first.balanceCents == lastBalance + delta.cents) return LineMergeSuggestion(from, into)
+                val first = tx.firstMinute(into.id)
+                val firstAt = first.minOfOrNull { it.occurredAt } ?: continue
+                if (!lastAt.isBefore(firstAt)) continue
+                if (tx.countOnLineThrough(into.id, lastAt) > 0) continue // used side by side: two numbers
+                if (MinuteBalance.start(steps(first)) == lastBalance) return LineMergeSuggestion(from, into)
             }
         }
         return null
     }
+
+    private fun steps(rows: List<TxRow>): List<BalanceStep> = rows.mapNotNull { BalanceStep.of(it.toDerived()) }
 
     /**
      * R178: [from]'s messages and the person's placements move to [into], which keeps its colour and SIM, and its name

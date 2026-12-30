@@ -41,6 +41,14 @@ class ParserBasicsTest {
     }
 
     @Test
+    fun `a balance check states the wallet's balance, not the other accounts'`() {
+        val body = "TJK4AB12CD Confirmed. Your account balance was: M-PESA Account : Ksh1,612.50 M-PESA Pochi Account : Ksh99.00 on 17/3/26 at 2:05 PM. Transaction cost, Ksh0.00."
+        assertEquals(BalanceCheck(ksh("1612.50"), Instant.parse("2026-03-17T11:05:00Z")), MpesaParser.balanceCheck(body, received))
+        assertNull(MpesaParser.balanceCheck("TJK4AB12CD Confirmed. Your account balance was: Business Account : Ksh5.00 on 17/3/26 at 2:05 PM.", received))
+        assertNull(MpesaParser.balanceCheck("TJK4AB12FB Confirmed. Ksh500.00 sent to JANE TESTER on 21/3/26 at 1:30 PM. New M-PESA balance is Ksh1,200.00.", received))
+    }
+
+    @Test
     fun `a code-bearing message no shape understands is unreadable, digit-less codes included`() {
         val outcome = MpesaParser.parse("TJKABCDEFG Confirmed. Some new M-PESA feature we don't know about.", received)
         assertIs<ParseOutcome.Unreadable>(outcome)
